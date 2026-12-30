@@ -130,7 +130,7 @@ def run_full_slide_scenario():
         print("Nếu Client chỉ đọc từ Node S5 (chưa nhận được update mới nhất), nó sẽ đọc phải dữ liệu cũ (Stale Read)!")
 
         print("\n" + "#" * 78)
-        print("#  HOÀN THÀNH KỊCH BẢN MẪU LAB 8 XUẤT SẮC!")
+        print("#  HOÀN THÀNH KỊCH BẢN MÔ PHỎNG LAB 8")
         print("#" * 78 + "\n")
 
     finally:
