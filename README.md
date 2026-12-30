@@ -59,5 +59,14 @@ python main.py --interactive
 ### 5. Ảnh chụp màn hình kết quả chạy chương trình
 ![Kết quả chạy chương trình Lab 08](screenshots/demo_output.png)
 
-- Log đầy đủ của lần chạy kiểm thử gần nhất được lưu tại: [`output/run_output.txt`](output/run_output.txt)
-- Báo cáo chi tiết định dạng Word đính kèm tại: [`docs/Bao_Cao_Lab8_Quorum_Gossip_Consistency.docx`](docs/Bao_Cao_Lab8_Quorum_Gossip_Consistency.docx)
+### 6. Báo cáo thiết kế, Phân tích kỹ thuật & Kết quả kiểm thử
+#### 6.1. Kiến trúc Hybrid Quorum + Epidemic Push-Pull Gossip
+- **Gifford Quorum động trên 5 node TCP (`S1..S5`, cổng `5001..5005`):** `ClientProxy` kiểm tra chặt `NR + NW > N`, `NW > N/2` (`validate_gifford_rules`), truy vấn các node sống động để gom đủ số ACK (`NW` hoặc `NR`) giúp chịu được tối đa `N - NW = 2` node lỗi, và phân giải xung đột phiên bản bằng khóa `(version, writer_id)`.
+- **Push-Pull Anti-Entropy (chu kỳ `2.0s`):** Mỗi replica chọn ngẫu nhiên 1 peer để vừa đẩy bản ghi mới hơn vừa kéo bản ghi thiếu về trong cùng một lượt bắt tay, giúp cụm hội tụ theo hàm logarit `O(log2 N)` nhanh hơn rõ rệt so với Push-only ở các vòng cuối.
+- **Xử lý xóa bằng Tombstone:** Thao tác xóa ghi bản ghi `{value: None, version: V+1, is_tombstone: True}` thay vì xóa khỏi dictionary; nhờ có version cao hơn (`Ver 2 > Ver 1`), các nút trễ (`S4, S5`) không làm "hồi sinh" giá trị cũ khi gossip.
+
+#### 6.2. Kết quả thực nghiệm (`main.py` & `test_lab8.py`: 6/6 OK)
+- Khớp hoàn toàn trace Slide 43: `Write 'user1'='Bob'` (`NW=3` trên `S1..S3`, `S4..S5` trễ `Ver 0`) -> Push-Pull `S3 -> S4` đồng bộ `Ver 1` -> Quorum Read `{S1, S4, S5}` trả về `'Bob'` (`Ver 1`) -> Delete Tombstone (`Ver 2`) -> Gossip nền `5s` đưa cả 5 node về `[DEL] V2`.
+
+- Log đầy đủ của lần chạy kiểm thử gần nhất: [`output/run_output.txt`](output/run_output.txt)
+- Báo cáo chi tiết định dạng Word đính kèm: [`docs/Bao_Cao_Lab8_Quorum_Gossip_Consistency.docx`](docs/Bao_Cao_Lab8_Quorum_Gossip_Consistency.docx)
