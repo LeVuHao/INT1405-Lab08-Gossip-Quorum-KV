@@ -1,0 +1,123 @@
+
+##############################################################################
+#  HỆ THỐNG PHÂN TÁN - LAB 8: CONSISTENCY PROTOCOLS & QUORUM SYSTEMS
+#  SIMULATOR: GIFFORD QUORUM + PUSH-PULL ANTI-ENTROPY + TOMBSTONES
+##############################################################################
+
+>>> BƯỚC 0: KIỂM TRA QUY TẮC GIFFORD QUORUM (Cluster N = 5, NR = 3, NW = 3)
+[*] Quorum Validation: VALID Gifford Quorum: NR=3, NW=3, N=5 (NR+NW=6 > 5, NW=3 > 2.5)
+[*] Write Crash Tolerance = N - NW = 5 - 3 = 2 nodes
+[*] Read Crash Tolerance  = N - NR = 5 - 3 = 2 nodes
+
+>>> BƯỚC 1: KHỞI TẠO VÀ BẬT 5 TIẾN TRÌNH SERVER REPLICA (S1 .. S5)
+[S1] Server started on 127.0.0.1:5001 (Auto-gossip=False)
+[S2] Server started on 127.0.0.1:5002 (Auto-gossip=False)
+[S3] Server started on 127.0.0.1:5003 (Auto-gossip=False)
+[S4] Server started on 127.0.0.1:5004 (Auto-gossip=False)
+[S5] Server started on 127.0.0.1:5005 (Auto-gossip=False)
+
+[OK] All 5 replica servers (S1, S2, S3, S4, S5) are active and listening on TCP sockets.
+
+==============================================================================
+>>> BƯỚC 2: CLIENT GHI DỮ LIỆU VỚI QUORUM NW = 3
+==============================================================================
+[CLIENT] Write key='user1' val='Bob' (NW=3)
+[S1] Write ACK Ver 1 | [S2] Write ACK Ver 1 | [S3] Write ACK Ver 1
+[SYSTEM] Write Committed. S4 and S5 are stale (Ver 0).
+
+Trạng thái bộ nhớ của các Node sau Quorum Write:
+
+======================================================================
+Key          |     S1     |     S2     |     S3     |     S4     |     S5    
+----------------------------------------------------------------------
+user1        |   Bob:V1   |   Bob:V1   |   Bob:V1   |     -      |     -     
+======================================================================
+
+==============================================================================
+>>> BƯỚC 3: S3 KHỞI XƯỚNG PUSH-PULL ANTI-ENTROPY GOSSIP VỚI S4
+==============================================================================
+[GOSSIP] S3 initiates Push-Pull Anti-Entropy with S4...
+[S4] Memory State Updated -> key='user1' val='Bob' (Ver 1)
+
+Trạng thái bộ nhớ sau khi S3 gossip với S4:
+
+======================================================================
+Key          |     S1     |     S2     |     S3     |     S4     |     S5    
+----------------------------------------------------------------------
+user1        |   Bob:V1   |   Bob:V1   |   Bob:V1   |   Bob:V1   |     -     
+======================================================================
+
+==============================================================================
+>>> BƯỚC 4: CLIENT ĐỌC DỮ LIỆU VỚI QUORUM NR = 3 (Đọc tập hợp {S1, S4, S5})
+    (Trong đó S5 vẫn đang Stale Ver 0, nhưng Quorum sẽ chọn bản ghi có Version cao nhất)
+==============================================================================
+[CLIENT] Read key='user1' (NR=3)
+  -> [S1] returned: val='Bob', Ver=1
+  -> [S4] returned: val='Bob', Ver=1
+  -> [S5] returned: val='None', Ver=0
+[CLIENT] Quorum Consensus: key='user1' val='Bob' (Highest Ver 1 via [S1]).
+-> Kết quả Quorum Read: user1 = 'Bob' (Version 1)
+
+==============================================================================
+>>> BƯỚC 5: CLIENT XÓA KEY 'user1' DÙNG TOMBSTONE (DEATH CERTIFICATE, NW = 3)
+==============================================================================
+[CLIENT] Delete key='user1' -> Written as Tombstone (Ver 2)
+[S1] Write ACK Ver 2 (Tombstone) | [S2] Write ACK Ver 2 (Tombstone) | [S3] Write ACK Ver 2 (Tombstone)
+[SYSTEM] Delete Committed. S4 and S5 are stale (have older version 1).
+
+Trạng thái bộ nhớ sau Quorum Delete (S4 và S5 vẫn giữ Ver 1 cũ):
+
+======================================================================
+Key          |     S1     |     S2     |     S3     |     S4     |     S5    
+----------------------------------------------------------------------
+user1        |  [DEL] V2  |  [DEL] V2  |  [DEL] V2  |   Bob:V1   |     -     
+======================================================================
+
+==============================================================================
+>>> BƯỚC 6: BẬT GOSSIP NỀN ĐỊNH KỲ (2 GIÂY) ĐỂ TOÀN BỘ CỤM HỘI TỤ
+==============================================================================
+[SYSTEM] Background 2-second gossip ENABLED on all nodes.
+[SYSTEM] Dang cho cac node trao doi Push-Pull Anti-Entropy trong 5 giay...
+[GOSSIP] S5 initiates Push-Pull Anti-Entropy with S1...
+[S5] Memory State Updated -> key='user1' DELETED (Tombstone Ver 2)
+[GOSSIP] S4 initiates Push-Pull Anti-Entropy with S3...
+[S4] Memory State Updated -> key='user1' DELETED (Tombstone Ver 2)
+[GOSSIP] S1 initiates Push-Pull Anti-Entropy with S2...
+[GOSSIP] S3 initiates Push-Pull Anti-Entropy with S1...
+[GOSSIP] S2 initiates Push-Pull Anti-Entropy with S1...
+[GOSSIP] S5 initiates Push-Pull Anti-Entropy with S2...
+[GOSSIP] S4 initiates Push-Pull Anti-Entropy with S2...
+[GOSSIP] S1 initiates Push-Pull Anti-Entropy with S4...
+[GOSSIP] S3 initiates Push-Pull Anti-Entropy with S1...
+[GOSSIP] S2 initiates Push-Pull Anti-Entropy with S1...
+[GOSSIP] S5 initiates Push-Pull Anti-Entropy with S2...
+[SYSTEM] All nodes successfully converged via Tombstone gossip.
+
+Trạng thái hội tụ cuối cùng của toàn bộ cụm 5 Node:
+
+======================================================================
+Key          |     S1     |     S2     |     S3     |     S4     |     S5    
+----------------------------------------------------------------------
+user1        |  [DEL] V2  |  [DEL] V2  |  [DEL] V2  |  [DEL] V2  |  [DEL] V2 
+======================================================================
+
+==============================================================================
+>>> BƯỚC 7: MINH HỌA VI PHẠM NGUYÊN LÝ GIFFORD QUORUM (STALE READS)
+==============================================================================
+Giả sử cấu hình sai: NR = 1, NW = 2 (Tổng NR + NW = 3 <= 5).
+Cảnh báo hệ thống: VIOLATION Rule 1 (NR + NW > N): 1 + 2 = 3 <= 5 (Stale reads possible!) | VIOLATION Rule 2 (NW > N/2): 2 <= 2.5 (Concurrent write split-brain possible!)
+Nếu Client chỉ đọc từ Node S5 (chưa nhận được update mới nhất), nó sẽ đọc phải dữ liệu cũ (Stale Read)!
+
+##############################################################################
+#  HOÀN THÀNH KỊCH BẢN MẪU LAB 8 XUẤT SẮC!
+##############################################################################
+
+[*] Đang dừng tất cả các server node...
+[GOSSIP] S4 initiates Push-Pull Anti-Entropy with S3...
+[S1] Server stopped.
+[GOSSIP] S3 initiates Push-Pull Anti-Entropy with S5...
+[S2] Server stopped.
+[S3] Server stopped.
+[S4] Server stopped.
+[S5] Server stopped.
+[*] Hoàn tất tắt hệ thống.
